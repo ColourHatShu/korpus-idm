@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <title>Korpus IDM Integration</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <img src="../icons/icon-48.png" alt="" width="24" height="24">
+      <div>
+        <h1>Korpus IDM</h1>
+        <p id="bridge-status" class="status" role="status" aria-live="polite">Checking desktop app...</p>
+      </div>
+    </div>
+    <button id="launch-btn" type="button" class="btn secondary">Launch App</button>
+  </header>
+
+  <main class="content">
+    <section class="card controls">
+      <div class="toggle-row">
+        <label for="auto-capture">Auto-capture browser downloads</label>
+        <input id="auto-capture" type="checkbox">
+      </div>
+      <div class="toggle-row">
+        <label for="floating-btn">Show video download popup</label>
+        <input id="floating-btn" type="checkbox">
+      </div>
+      <div class="toggle-row">
+        <label for="exclude-site">Disable on this site</label>
+        <input id="exclude-site" type="checkbox">
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Quick Actions</h2>
+      </div>
+      <div class="action-grid">
+        <button id="download-page-video" type="button" class="btn primary">Download Page Video</button>
+        <button id="download-all-links" type="button" class="btn secondary">Grab Page Links</button>
+      </div>
+    </section>
+
+    <section class="card media-card">
+      <div class="section-head">
+        <h2>Detected Media on Tab</h2>
+        <span id="media-count" class="badge">0</span>
+      </div>
+      <ul id="media-list" class="media-list" aria-label="Detected media streams"></ul>
+      <p id="media-empty" class="empty-note">Play a video or audio stream on this tab to capture it here.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <button id="open-options" type="button" class="link-btn">Extension Settings &amp; ID</button>
+    <span id="toast" class="toast" role="status" aria-live="polite"></span>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <title>Korpus IDM Extension Options</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="container">
+    <header class="page-head">
+      <img src="../icons/icon-48.png" alt="" width="36" height="36">
+      <div>
+        <h1>Korpus IDM Extension Settings</h1>
+        <p class="sub">Configure auto-captured file types, excluded domains, and Native Messaging bridge.</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>Native Messaging Connection</h2>
+      <p class="hint">Extension ID: <code id="ext-id">...</code></p>
+      <p class="hint">If Chrome/Edge cannot reach NexusDM, open the desktop app → <strong>Options → General</strong> and click <strong>Install / Repair Native Messaging Host</strong>.</p>
+      <div class="row">
+        <button id="test-bridge" type="button" class="btn primary">Test Connection</button>
+        <span id="bridge-result" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Capture Behavior</h2>
+      <div class="field-inline">
+        <input id="opt-auto-capture" type="checkbox">
+        <label for="opt-auto-capture">Automatically intercept matching browser downloads</label>
+      </div>
+      <div class="field-inline">
+        <input id="opt-floating" type="checkbox">
+        <label for="opt-floating">Show floating "Download video" button over web players</label>
+      </div>
+      <div class="field">
+        <label for="opt-min-kb">Minimum file size to auto-capture by size alone (KB, 0 = match extensions only):</label>
+        <input id="opt-min-kb" type="number" min="0" step="64">
+      </div>
+      <div class="field">
+        <label for="opt-exts">Auto-captured file extensions (space or comma separated):</label>
+        <textarea id="opt-exts" rows="4"></textarea>
+      </div>
+      <div class="field">
+        <label for="opt-excluded">Excluded domains (one per line):</label>
+        <textarea id="opt-excluded" rows="4"></textarea>
+      </div>
+      <div class="row">
+        <button id="save-btn" type="button" class="btn primary">Save Settings</button>
+        <span id="save-status" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+  </main>
+
+  <script src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "idm-clone"
+version = "1.0.1"
+description = "Modern Dark Internet Download Manager clone with dynamic file segmentation, video grabber, site grabber, scheduler, and MV3 browser extension."
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6>=6.8",
+    "aiohttp>=3.10",
+    "httpx>=0.27",
+    "pillow>=10.0",
+    "beautifulsoup4>=4.12",
+    "cryptography>=42.0",
+    "yt-dlp>=2025.1",
+    "yt-dlp-ejs>=0.8.0",
+    "pywin32>=308; sys_platform == 'win32'",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
