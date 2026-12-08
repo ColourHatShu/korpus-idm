@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Korpus IDM Integration Module",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Captures browser downloads, detects streaming media (MP4, WebM, HLS, DASH), and hands transfers off to NexusDM.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzwXrQ3PI3JnEEPFi1WPTXLnqPuf0gVWac9wgVsCEq0yNa0CcbZTWPKhhpl9GLiXs22kPdt0n7RUqj7YvLwYn7uQODysrF99HNBgwQT6EDnFgtfGE5TEiTBSJevhjwX1ILLhhkRovoIfBbgZMTB1r7M/URof8LpAFMzh7hrsMHTXF0yBSU3QNvMlxV5po748buxEiBr+/gDZwTKkdQqgKfJ2oDqt3DNHyFeEiZ4SACfIsXltliodRN05WnLvfZ82rRIF9KOqbpD/+dm08rZ8Eu8HjkaDtaaaRdNYv2eCZHvlMqAp+4baz/wpLtLrjmt5kHmRJ3MU+swPgVTqbatWBswIDAQAB",
   "icons": {

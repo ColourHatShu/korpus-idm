@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 import time
 from typing import Any
+from urllib.parse import unquote, urlparse
 import uuid
 
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -56,6 +57,24 @@ from .drop_target import DropTargetWidget
 from .theme import build_app_icon, create_vector_icon, get_stylesheet
 from .tray import AppTrayIcon
 from .widgets import FuturisticProgressBar, SpeedSparklineWidget
+
+_NON_VIDEO_FILE_EXTS = frozenset({
+    ".7z", ".aac", ".apk", ".bin", ".bz2", ".csv", ".deb", ".dmg", ".doc", ".docx",
+    ".epub", ".exe", ".flac", ".gif", ".gz", ".img", ".iso", ".jpeg", ".jpg", ".json",
+    ".m4a", ".mp3", ".msi", ".msix", ".ogg", ".opus", ".pdf", ".png", ".ppt", ".pptx",
+    ".rar", ".rpm", ".svg", ".tar", ".torrent", ".txt", ".wav", ".webp", ".xls", ".xlsx",
+    ".xml", ".xz", ".zip",
+})
+
+
+def _has_explicit_non_video_ext(url: str, suggested_name: str = "") -> bool:
+    for candidate in (suggested_name, unquote(urlparse(url).path)):
+        if not candidate:
+            continue
+        ext = Path(candidate).suffix.lower()
+        if ext in _NON_VIDEO_FILE_EXTS or (len(ext) == 4 and ext.startswith(".r") and ext[2:].isdigit()):
+            return True
+    return False
 
 
 class SortableTableItem(QTableWidgetItem):
@@ -924,16 +943,25 @@ class MainWindow(QMainWindow):
 
         url = meta["url"]
         headers = meta["headers"]
-        filename = probe.filename if probe else (meta["suggested_name"] or sanitize_filename(url.split("/")[-1] or "download"))
+        suggested_name = meta["suggested_name"] or ""
+        is_non_video_file = _has_explicit_non_video_ext(url, suggested_name)
+        filename = probe.filename if probe else (suggested_name or sanitize_filename(url.split("/")[-1] or "download"))
+        if is_non_video_file and Path(filename).suffix.lower() in ("", ".html", ".htm"):
+            fallback_name = suggested_name or sanitize_filename(unquote(urlparse(url).path.split("/")[-1]) or "download")
+            if Path(fallback_name).suffix:
+                filename = fallback_name
         total_size = probe.total_size if (probe and probe.total_size >= 0) else meta["file_size"]
         resumable = probe.resumable if probe else False
         mime = (probe.mime_type if probe else "") or meta["mime_type"]
+        if is_non_video_file and "text/html" in mime.lower() and meta["file_size"] > 0:
+            total_size = meta["file_size"]
         mtype = meta["media_type"] or (probe.media_type if probe else MediaType.DIRECT.value)
 
-        # If server returned text/html on a non-direct video page and yt-dlp fallback is enabled, offer yt-dlp
+        # If server returned text/html on a non-direct video page (and NOT an explicit archive/exe/doc file), offer yt-dlp
         if (
             "text/html" in mime.lower()
             and mtype == MediaType.DIRECT.value
+            and not is_non_video_file
             and self.controller.settings.ytdlp_fallback_enabled
             and meta["show_dialog"]
         ):

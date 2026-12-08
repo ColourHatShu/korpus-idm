@@ -425,6 +425,21 @@ class DynamicDownloadTask:
                             message=f"HTTP {resp.status}",
                         )
 
+                    resp_ct = str(resp.headers.get("Content-Type") or "").lower()
+                    fn_ext = Path(self.item.filename or "").suffix.lower()
+                    if (
+                        "text/html" in resp_ct
+                        and fn_ext
+                        and fn_ext not in (".html", ".htm", ".php", ".asp", ".aspx", ".jsp")
+                    ):
+                        self._fatal_error = (
+                            f"Server returned an HTML page instead of '{fn_ext}' "
+                            "(session cookie or link token may have expired). Reload page and retry."
+                        )
+                        seg.status = "error"
+                        seg.error = self._fatal_error
+                        return
+
                     if use_range and resp.status == 200:
                         if offset == 0 and len(self.item.segments) == 1:
                             # Fallback cleanly to single-stream download

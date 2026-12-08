@@ -373,3 +373,65 @@ def test_pre_download_speed_start_and_cancel(qtbot, ui_env, test_server):
     assert r_done >= 0
     assert win.table.item(r_done, win.COL_STATUS).text() == DownloadStatus.COMPLETED.value
     assert win.table.cellWidget(r_done, win.COL_PROGRESS).value() == 100
+
+
+def test_html_probe_on_archive_stays_direct_compressed(qtbot, ui_env):
+    """Archive/binary URLs returning text/html on probe must NEVER morph into .mp4 / Video / ytdlp."""
+    from idm_clone.engine import ProbeResult
+    from idm_clone.models import MediaType
+    from idm_clone.ui.main_window import _has_explicit_non_video_ext
+
+    win, ctrl, db = ui_env
+    rar_url = "https://store8.gofile.io/download/web/abc/Game.part1.rar"
+    assert _has_explicit_non_video_ext(rar_url, "Game.part1.rar") is True
+    assert _has_explicit_non_video_ext("https://www.youtube.com/watch?v=123", "") is False
+
+    req_id = "req_rar_html_probe"
+    win._pending_probes[req_id] = {
+        "url": rar_url,
+        "headers": {},
+        "suggested_name": "Game.part1.rar",
+        "mime_type": "application/x-rar-compressed",
+        "media_type": "",
+        "file_size": 4_800_000_000,
+        "format_id": "",
+        "referer_page": "https://gofile.io/d/HFBXsB5k",
+        "show_dialog": False,
+    }
+    probe = ProbeResult(
+        url=rar_url,
+        final_url=rar_url,
+        filename="Game.part1.rar",
+        total_size=-1,
+        resumable=False,
+        mime_type="text/html; charset=utf-8",
+        status_code=200,
+        media_type=MediaType.DIRECT.value,
+    )
+    ctrl.settings.ytdlp_fallback_enabled = True
+    # Also verify show_dialog=True path (monkeypatch DownloadFileInfoDialog to capture params)
+    captured: dict[str, object] = {}
+    import idm_clone.ui.main_window as mw_mod
+
+    class SpyDlg:
+        class DialogCode:
+            Accepted = 1
+
+        def __init__(self, _ctrl, **kw):
+            captured.update(kw)
+            self.created_item = None
+
+        def exec(self):
+            return 0
+
+    orig_dlg = mw_mod.DownloadFileInfoDialog
+    mw_mod.DownloadFileInfoDialog = SpyDlg
+    try:
+        win._pending_probes[req_id]["show_dialog"] = True
+        win._on_probe_finished(req_id, probe, "")
+    finally:
+        mw_mod.DownloadFileInfoDialog = orig_dlg
+
+    assert captured["filename"] == "Game.part1.rar"
+    assert captured["media_type"] == MediaType.DIRECT.value
+    assert captured["total_size"] == 4_800_000_000

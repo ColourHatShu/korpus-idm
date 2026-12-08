@@ -143,3 +143,38 @@ async def test_non_resumable_and_flaky_recovery_and_404(test_server, tmp_path: P
     r5 = await DynamicDownloadTask(it5, s, AsyncTokenBucket(0.0)).run()
     assert r5.status == DownloadStatus.COMPLETED.value
     assert (Path(r5.save_dir) / r5.filename).read_bytes() == test_server.payload_small[:250_000]
+
+
+@pytest.mark.asyncio
+async def test_binary_filename_rejects_html_guard_response(tmp_path: Path):
+    """Archive/binary downloads receiving text/html error pages must fail cleanly instead of saving HTML as .rar."""
+    from aiohttp import web
+
+    async def handle_html(_request):
+        return web.Response(text="<html><body>Blocked</body></html>", content_type="text/html")
+
+    app = web.Application()
+    app.router.add_get("/game.part1.rar", handle_html)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+
+    try:
+        s = AppSettings(
+            default_download_dir=str(tmp_path / "dl"),
+            temp_dir=str(tmp_path / "tmp"),
+            max_retries=0,
+        )
+        it = DownloadItem(
+            url=f"http://127.0.0.1:{port}/game.part1.rar",
+            filename="game.part1.rar",
+            save_dir=str(tmp_path / "dl"),
+        )
+        res = await DynamicDownloadTask(it, s, AsyncTokenBucket(0.0)).run()
+        assert res.status == DownloadStatus.ERROR.value
+        assert "HTML page" in res.error_message
+        assert not (Path(res.save_dir) / "game.part1.rar").exists()
+    finally:
+        await runner.cleanup()

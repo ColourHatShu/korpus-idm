@@ -186,6 +186,28 @@ async function getTabProbedFormats(tabId, pageUrl) {
   return entry;
 }
 
+async function getHttpCookieHeader(urls) {
+  try {
+    if (!chrome.cookies) return '';
+    const byName = new Map();
+    for (const targetUrl of urls || []) {
+      if (!targetUrl || !String(targetUrl).startsWith('http')) continue;
+      const list = await chrome.cookies.getAll({ url: targetUrl });
+      for (const c of list || []) {
+        if (c.name && !byName.has(c.name)) {
+          byName.set(c.name, c.value ?? '');
+        }
+      }
+    }
+    if (byName.size === 0) return '';
+    return Array.from(byName.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join('; ');
+  } catch {
+    return '';
+  }
+}
+
 async function getNetscapeCookiesForUrl(targetUrl) {
   try {
     if (!chrome.cookies || !targetUrl || !targetUrl.startsWith('http')) return '';
@@ -400,9 +422,11 @@ async function probeTabVideoFormats(tabId, pageUrl) {
 
 async function sendDownloadToDesktop(details) {
   const cookieUrl = details.pageUrl || details.referer || details.url;
-  const cookieData = (details.useYtdlp || details.mediaType === 'ytdlp')
-    ? await getNetscapeCookiesForUrl(cookieUrl)
-    : '';
+  const isYtdlp = Boolean(details.useYtdlp || details.mediaType === 'ytdlp');
+  const cookieData = isYtdlp ? await getNetscapeCookiesForUrl(cookieUrl) : '';
+  const cookies = isYtdlp
+    ? ''
+    : await getHttpCookieHeader([details.url, details.pageUrl, details.referer]);
   const payload = {
     action: 'add_download',
     url: details.url,
@@ -416,6 +440,7 @@ async function sendDownloadToDesktop(details) {
     formatId: details.formatId || '',
     useYtdlp: Boolean(details.useYtdlp),
     cookieData,
+    cookies,
     showDialog: details.showDialog !== undefined ? Boolean(details.showDialog) : undefined
   };
   const res = await sendToNativeHost(payload);
@@ -569,10 +594,23 @@ chrome.downloads.onDeterminingFilename.addListener((downloadItem, suggest) => {
         return;
       }
 
+      let fallbackPageUrl = downloadItem.referrer || '';
+      if (!fallbackPageUrl) {
+        try {
+          const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          if (activeTab?.url && activeTab.url.startsWith('http')) {
+            fallbackPageUrl = activeTab.url;
+          }
+        } catch {
+          // Ignore tab lookup failure
+        }
+      }
+
       const sent = await sendDownloadToDesktop({
         url,
         filename: downloadItem.filename || '',
-        referer: downloadItem.referrer || '',
+        referer: downloadItem.referrer || fallbackPageUrl || '',
+        pageUrl: fallbackPageUrl || '',
         mimeType: downloadItem.mime || '',
         fileSize: downloadItem.totalBytes || -1
       });
