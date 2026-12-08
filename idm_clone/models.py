@@ -410,6 +410,10 @@ class AppSettings:
     # IPC
     ipc_port: int = 17432
 
+    # UI Layout
+    table_column_widths: list[int] = field(default_factory=list)
+    tree_panel_width: int = 225
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 

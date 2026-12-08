@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "idm-clone"
-version = "1.0.2"
+version = "1.0.3"
 description = "Modern Dark Internet Download Manager clone with dynamic file segmentation, video grabber, site grabber, scheduler, and MV3 browser extension."
 requires-python = ">=3.11"
 dependencies = [

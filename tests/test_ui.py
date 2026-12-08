@@ -435,3 +435,24 @@ def test_html_probe_on_archive_stays_direct_compressed(qtbot, ui_env):
     assert captured["filename"] == "Game.part1.rar"
     assert captured["media_type"] == MediaType.DIRECT.value
     assert captured["total_size"] == 4_800_000_000
+
+
+def test_all_table_columns_interactive_and_persistent(qtbot, ui_env):
+    """Every column in main table must be interactively resizable and persist across reloads."""
+    from PySide6.QtWidgets import QHeaderView
+
+    win, ctrl, db = ui_env
+    hdr = win.table.horizontalHeader()
+    for col in range(win.table.columnCount()):
+        assert hdr.sectionResizeMode(col) == QHeaderView.ResizeMode.Interactive
+
+    win.table.setColumnWidth(win.COL_NAME, 410)
+    win.table.setColumnWidth(win.COL_DESC, 260)
+    win._save_table_layout()
+
+    saved = db.get_settings()
+    assert saved.table_column_widths[win.COL_NAME] == 410
+    assert saved.table_column_widths[win.COL_DESC] == 260
+
+    win.reset_table_columns()
+    assert win.table.columnWidth(win.COL_NAME) == win._default_col_widths[win.COL_NAME]

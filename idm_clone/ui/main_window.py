@@ -295,7 +295,13 @@ class MainWindow(QMainWindow):
 
         act_toggle_theme = QAction("Switch Theme (Cyberpunk / Dark / Light)", self)
         act_toggle_theme.triggered.connect(self._toggle_theme)
+        act_autofit_cols = QAction("Auto-fit Column Widths", self)
+        act_autofit_cols.triggered.connect(self.autofit_table_columns)
+        act_reset_cols = QAction("Reset Default Column Widths", self)
+        act_reset_cols.triggered.connect(self.reset_table_columns)
         view_menu.addActions([self._act_drop_target, act_toggle_theme])
+        view_menu.addSeparator()
+        view_menu.addActions([act_autofit_cols, act_reset_cols])
 
         # Help menu
         help_menu = mb.addMenu("&Help")
@@ -425,12 +431,13 @@ class MainWindow(QMainWindow):
         root.addWidget(self._hud_deck)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        self._main_splitter = splitter
 
         # Left Category & Queue Tree
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
-        self.tree.setMinimumWidth(215)
-        self.tree.setMaximumWidth(280)
+        self.tree.setMinimumWidth(160)
+        self.tree.setMaximumWidth(520)
         self.tree.currentItemChanged.connect(self._on_tree_selection)
         splitter.addWidget(self.tree)
 
@@ -453,19 +460,32 @@ class MainWindow(QMainWindow):
         self.table.doubleClicked.connect(self._on_table_double_click)
 
         hdr = self.table.horizontalHeader()
-        hdr.setMinimumSectionSize(74)
-        hdr.setSectionResizeMode(self.COL_NAME, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(self.COL_SIZE, 86)
-        self.table.setColumnWidth(self.COL_STATUS, 110)
-        self.table.setColumnWidth(self.COL_PROGRESS, 150)
-        self.table.setColumnWidth(self.COL_ETA, 82)
-        self.table.setColumnWidth(self.COL_RATE, 118)
-        self.table.setColumnWidth(self.COL_CATEGORY, 92)
-        self.table.setColumnWidth(self.COL_ADDED, 128)
-        self.table.setColumnWidth(self.COL_DESC, 105)
+        hdr.setMinimumSectionSize(56)
+        hdr.setStretchLastSection(False)
+        for col in range(self.table.columnCount()):
+            hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.Interactive)
+        self._default_col_widths = (300, 88, 112, 150, 86, 118, 96, 132, 140)
+        saved_widths = list(self.controller.settings.table_column_widths or [])
+        widths = (
+            saved_widths
+            if len(saved_widths) == self.table.columnCount() and all(int(w) >= 40 for w in saved_widths)
+            else self._default_col_widths
+        )
+        for col, w in enumerate(widths):
+            self.table.setColumnWidth(col, int(w))
+
+        self._layout_save_timer = QTimer(self)
+        self._layout_save_timer.setSingleShot(True)
+        self._layout_save_timer.setInterval(250)
+        self._layout_save_timer.timeout.connect(self._save_table_layout)
+        hdr.sectionResized.connect(self._on_layout_changed)
+        hdr.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        hdr.customContextMenuRequested.connect(self._show_header_context_menu)
 
         splitter.addWidget(self.table)
-        splitter.setSizes([225, 1015])
+        tree_w = max(160, min(520, int(self.controller.settings.tree_panel_width or 225)))
+        splitter.setSizes([tree_w, max(600, 1240 - tree_w)])
+        splitter.splitterMoved.connect(self._on_layout_changed)
         root.addWidget(splitter, 1)
         self.setCentralWidget(container)
 
@@ -1207,6 +1227,48 @@ class MainWindow(QMainWindow):
                 self.controller.download_updated.emit(it)
         self._refresh_tree()
 
+    def _on_layout_changed(self, *_args) -> None:
+        if not self._shutting_down:
+            self._layout_save_timer.start()
+
+    def _save_table_layout(self) -> None:
+        if self._shutting_down:
+            return
+        widths = [self.table.columnWidth(c) for c in range(self.table.columnCount())]
+        tree_w = self._main_splitter.sizes()[0] if self._main_splitter.count() >= 1 else 225
+        s = self.controller.settings
+        if s.table_column_widths != widths or s.tree_panel_width != tree_w:
+            s.table_column_widths = widths
+            s.tree_panel_width = max(160, min(520, int(tree_w)))
+            self.controller.save_settings(s)
+
+    def autofit_table_columns(self) -> None:
+        self.table.resizeColumnsToContents()
+        for col in range(self.table.columnCount()):
+            cur = self.table.columnWidth(col)
+            floor = self._default_col_widths[col] if col == self.COL_PROGRESS else 68
+            if cur < floor:
+                self.table.setColumnWidth(col, floor)
+            elif col == self.COL_NAME and cur > 520:
+                self.table.setColumnWidth(col, 520)
+        self._save_table_layout()
+
+    def reset_table_columns(self) -> None:
+        for col, w in enumerate(self._default_col_widths):
+            self.table.setColumnWidth(col, w)
+        self._main_splitter.setSizes([225, max(600, self.width() - 225)])
+        self._save_table_layout()
+
+    def _show_header_context_menu(self, pos) -> None:
+        menu = QMenu(self)
+        act_fit = menu.addAction("Auto-fit Column Widths")
+        act_reset = menu.addAction("Reset Default Column Widths")
+        chosen = menu.exec(self.table.horizontalHeader().mapToGlobal(pos))
+        if chosen == act_fit:
+            self.autofit_table_columns()
+        elif chosen == act_reset:
+            self.reset_table_columns()
+
     def open_diagnostics_log(self) -> None:
         log_path = get_log_file_path()
         if not log_path.exists():
@@ -1233,6 +1295,7 @@ class MainWindow(QMainWindow):
 
     def _cleanup_resources(self) -> None:
         self._shutting_down = True
+        self._layout_save_timer.stop()
         self._ui_timer.stop()
         for dlg in list(self._progress_dialogs.values()):
             dlg.close()
