@@ -185,6 +185,11 @@ def main() -> int:
         shutil.copy2(ffmpeg_src, BUNDLE_DIR / "ffmpeg.exe")
         print(f"Bundled ffmpeg.exe -> {BUNDLE_DIR / 'ffmpeg.exe'}")
 
+    qjs_src = INSTALLER_DIR / "qjs.exe"
+    if qjs_src.is_file():
+        shutil.copy2(qjs_src, BUNDLE_DIR / "qjs.exe")
+        print(f"Bundled qjs.exe -> {BUNDLE_DIR / 'qjs.exe'}")
+
     # Compile Inno Setup installer (single source of truth version from idm_clone.__version__)
     from idm_clone import __version__
 

@@ -211,7 +211,7 @@ def _build_ytdlp_attempt_configs(
                 _make_opts(
                     use_cookies=False,
                     fmt_override=best_fmt if requested_fmt else None,
-                    extra={"extractor_args": {"youtube": {"player_client": ["visionos", "android"]}}},
+                    extra={"extractor_args": {"youtube": {"player_client": ["visionos", "android_vr", "android"]}}},
                 ),
             )
         )
@@ -698,8 +698,52 @@ def _find_safe_exe(exe_names: tuple[str, ...], extra_candidates: tuple[Path, ...
     return None
 
 
+_JS_RUNTIME_CACHE: dict[str, dict[str, dict[str, str]]] = {}
+
+
+def _exe_version_tuple(exe_path: str, args: tuple[str, ...] = ("--version",)) -> tuple[int, ...]:
+    """Runs `<exe> --version` quietly (no console window) and parses numeric version tuple."""
+    creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    try:
+        proc = subprocess.run(
+            [exe_path, *args],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            env=clean_subprocess_env(),
+            creationflags=creationflags,
+        )
+        out = (proc.stdout or "") + " " + (proc.stderr or "")
+        m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", out)
+        if m:
+            return tuple(int(x) for x in m.groups() if x is not None)
+    except Exception:
+        pass
+    return ()
+
+
 def find_safe_js_runtimes() -> dict[str, dict[str, str]]:
-    """Detects Node or Deno safely for yt-dlp without triggering PATH junction errors."""
+    """
+    Detects supported yt-dlp JS runtimes (bundled QuickJS-ng, Node >= 22, Deno >= 2.3)
+    without triggering PATH junction errors or accepting unsupported legacy Node versions.
+    """
+    import sys
+
+    cached = _JS_RUNTIME_CACHE.get("runtimes")
+    if cached is not None:
+        return copy.deepcopy(cached)
+
+    runtimes: dict[str, dict[str, str]] = {}
+
+    qjs_candidates: list[Path] = []
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        qjs_candidates.extend([exe_dir / "qjs.exe", exe_dir / "_internal" / "qjs.exe"])
+    qjs_candidates.append(Path(__file__).resolve().parent.parent / "installer" / "qjs.exe")
+    qjs_exe = _find_safe_exe(("qjs.exe", "qjs"), tuple(qjs_candidates))
+    if qjs_exe:
+        runtimes["quickjs"] = {"path": qjs_exe}
+
     node_exe = _find_safe_exe(
         ("node.exe", "node"),
         (
@@ -707,17 +751,18 @@ def find_safe_js_runtimes() -> dict[str, dict[str, str]]:
             Path(r"C:\Program Files (x86)\nodejs\node.exe"),
         ),
     )
-    if node_exe:
-        return {"node": {"path": node_exe}}
+    if node_exe and _exe_version_tuple(node_exe) >= (22, 0, 0):
+        runtimes["node"] = {"path": node_exe}
 
     deno_exe = _find_safe_exe(
         ("deno.exe", "deno"),
         (Path.home() / ".deno" / "bin" / "deno.exe",),
     )
-    if deno_exe:
-        return {"deno": {"path": deno_exe}}
+    if deno_exe and _exe_version_tuple(deno_exe) >= (2, 3, 0):
+        runtimes["deno"] = {"path": deno_exe}
 
-    return {}
+    _JS_RUNTIME_CACHE["runtimes"] = copy.deepcopy(runtimes)
+    return runtimes
 
 
 def find_ffmpeg() -> str | None:

@@ -343,3 +343,18 @@ async def test_parallel_http_chunk_downloader_pause_resume_and_sha256(tmp_path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_find_safe_js_runtimes_includes_bundled_quickjs_and_rejects_old_node(monkeypatch):
+    import idm_clone.media_engine as me
+
+    me._JS_RUNTIME_CACHE.clear()
+    qjs_path = str(me.Path(__file__).resolve().parent.parent / "installer" / "qjs.exe")
+    monkeypatch.setattr(me, "_find_safe_exe", lambda names, extra=(): qjs_path if "qjs.exe" in names else ("C:\\old\\node.exe" if "node.exe" in names else None))
+    monkeypatch.setattr(me, "_exe_version_tuple", lambda exe, args=("--version",): (20, 11, 0))
+
+    rts = me.find_safe_js_runtimes()
+    assert "quickjs" in rts
+    assert rts["quickjs"]["path"] == qjs_path
+    assert "node" not in rts  # Node < 22 is unsupported by yt-dlp
+    me._JS_RUNTIME_CACHE.clear()
