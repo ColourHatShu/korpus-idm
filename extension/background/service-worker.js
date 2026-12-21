@@ -186,17 +186,14 @@ async function getTabProbedFormats(tabId, pageUrl) {
   return entry;
 }
 
-async function getHttpCookieHeader(urls) {
+async function getHttpCookieHeader(targetUrl) {
   try {
-    if (!chrome.cookies) return '';
+    if (!chrome.cookies || !targetUrl || !String(targetUrl).startsWith('http')) return '';
+    const list = await chrome.cookies.getAll({ url: targetUrl });
     const byName = new Map();
-    for (const targetUrl of urls || []) {
-      if (!targetUrl || !String(targetUrl).startsWith('http')) continue;
-      const list = await chrome.cookies.getAll({ url: targetUrl });
-      for (const c of list || []) {
-        if (c.name && !byName.has(c.name)) {
-          byName.set(c.name, c.value ?? '');
-        }
+    for (const c of list || []) {
+      if (c.name && !byName.has(c.name)) {
+        byName.set(c.name, c.value ?? '');
       }
     }
     if (byName.size === 0) return '';
@@ -205,6 +202,20 @@ async function getHttpCookieHeader(urls) {
       .join('; ');
   } catch {
     return '';
+  }
+}
+
+function isTransientCdnRedirect(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    const host = u.hostname.toLowerCase();
+    const path = u.pathname.toLowerCase();
+    if (host.endsWith('dropboxusercontent.com') && path.includes('/cd/0/get/')) return true;
+    if (host === 'objects.githubusercontent.com' || host.endsWith('.googleusercontent.com')) return true;
+    if (host.endsWith('mediafire.com') && path.includes('/')) return true;
+    return false;
+  } catch {
+    return false;
   }
 }
 
@@ -424,18 +435,20 @@ async function sendDownloadToDesktop(details) {
   const cookieUrl = details.pageUrl || details.referer || details.url;
   const isYtdlp = Boolean(details.useYtdlp || details.mediaType === 'ytdlp');
   const cookieData = isYtdlp ? await getNetscapeCookiesForUrl(cookieUrl) : '';
-  const cookies = isYtdlp
-    ? ''
-    : await getHttpCookieHeader([details.url, details.pageUrl, details.referer]);
+  // Strictly send cookies scoped ONLY to details.url (never leak third-party site cookies from referer/pageUrl)
+  const cookies = isYtdlp ? '' : await getHttpCookieHeader(details.url);
+  const cleanUrl = String(details.url || '').replace(/#$/, '');
+  const cleanOrig = String(details.originalUrl || '').replace(/#$/, '');
   const payload = {
     action: 'add_download',
-    url: details.url,
+    url: cleanUrl,
+    originalUrl: cleanOrig,
     filename: details.filename || '',
     referer: details.referer || '',
     pageUrl: details.pageUrl || details.referer || '',
     userAgent: navigator.userAgent,
     mimeType: details.mimeType || '',
-    mediaType: details.mediaType || detectMediaType(details.url, details.mimeType),
+    mediaType: details.mediaType || detectMediaType(cleanUrl, details.mimeType),
     fileSize: Number.isFinite(details.fileSize) ? details.fileSize : -1,
     formatId: details.formatId || '',
     useYtdlp: Boolean(details.useYtdlp),
@@ -563,7 +576,10 @@ chrome.downloads.onDeterminingFilename.addListener((downloadItem, suggest) => {
   (async () => {
     try {
       const settings = await getSettings();
-      const url = downloadItem.finalUrl || downloadItem.url || '';
+      const originalUrl = downloadItem.url || '';
+      const finalUrl = downloadItem.finalUrl || '';
+      const preferOriginal = Boolean(originalUrl && finalUrl && originalUrl !== finalUrl && isTransientCdnRedirect(finalUrl));
+      const url = preferOriginal ? originalUrl : (finalUrl || originalUrl);
       if (!settings.autoCapture || !url.startsWith('http')) {
         suggest();
         return;
@@ -608,6 +624,7 @@ chrome.downloads.onDeterminingFilename.addListener((downloadItem, suggest) => {
 
       const sent = await sendDownloadToDesktop({
         url,
+        originalUrl,
         filename: downloadItem.filename || '',
         referer: downloadItem.referrer || fallbackPageUrl || '',
         pageUrl: fallbackPageUrl || '',

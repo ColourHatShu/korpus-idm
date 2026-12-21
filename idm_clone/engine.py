@@ -21,7 +21,7 @@ from .models import (
     SegmentState,
 )
 from .speed_limiter import AsyncTokenBucket
-from .utils import infer_filename, resolve_target_path
+from .utils import get_app_logger, infer_filename, resolve_target_path
 
 _CONTENT_RANGE_RE = re.compile(r"bytes\s+(\d+)-(\d+)/(\d+|\*)", re.IGNORECASE)
 _MIN_STEAL_BYTES = 256 * 1024  # 256 KB minimum remaining before another connection steals half
@@ -156,6 +156,24 @@ async def probe_url(
                             cl = resp.headers.get("Content-Length")
                             total_size = int(cl) if (cl and cl.isdigit()) else -1
                             resumable = resp.headers.get("Accept-Ranges", "").lower() == "bytes"
+            except aiohttp.ClientError:
+                pass
+
+        # Fallback plain GET headers-only probe if server blocked HEAD AND Range (e.g. 403/405/416)
+        if status_code == 0 or status_code >= 400:
+            try:
+                async with session.get(
+                    url, headers=headers, allow_redirects=True, **proxy_kw
+                ) as resp:
+                    status_code = resp.status
+                    final_url = str(resp.url)
+                    if 200 <= resp.status < 400:
+                        mime_type = resp.headers.get("Content-Type", mime_type)
+                        cd_header = resp.headers.get("Content-Disposition", cd_header)
+                        cl = resp.headers.get("Content-Length")
+                        if cl and cl.isdigit():
+                            total_size = int(cl)
+                        resumable = resp.headers.get("Accept-Ranges", "").lower() == "bytes"
             except aiohttp.ClientError:
                 pass
 
@@ -412,8 +430,33 @@ class DynamicDownloadTask:
                     target_url, headers=req_headers, allow_redirects=True, **proxy_kw
                 ) as resp:
                     if resp.status >= 400:
+                        # If a redirected CDN URL (e.g. Dropbox /cd/0/get/ token) expired/403'd, retry base URL once
+                        if resp.status in (401, 403, 410) and self.item.final_url and self.item.final_url != self.item.url:
+                            get_app_logger().warning(
+                                "direct_dl retry_original_url status=%s final=%s url=%s",
+                                resp.status,
+                                self.item.final_url[:80],
+                                self.item.url[:80],
+                            )
+                            self.item.final_url = ""
+                            attempt += 1
+                            if attempt <= max_retries:
+                                continue
+                        # If cross-origin Referer triggered hotlink 403, retry once without Referer
+                        if resp.status in (401, 403) and any(k.lower() == "referer" for k in (self.item.headers or {})):
+                            self.item.headers = {k: v for k, v in self.item.headers.items() if k.lower() != "referer"}
+                            attempt += 1
+                            if attempt <= max_retries:
+                                continue
                         if resp.status in (400, 401, 403, 404, 405, 410, 416):
                             self._fatal_error = f"HTTP {resp.status} ({resp.reason or 'Error'})"
+                            get_app_logger().error(
+                                "direct_dl error id=%s url=%s status=%s err=%s",
+                                self.item.id,
+                                target_url[:120],
+                                resp.status,
+                                self._fatal_error,
+                            )
                             async with self._seg_lock:
                                 seg.status = "error"
                                 seg.error = self._fatal_error

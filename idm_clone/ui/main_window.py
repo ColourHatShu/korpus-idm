@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 
 from ..engine import ProbeResult
 from ..models import DownloadItem, DownloadStatus, MediaType
-from ..utils import format_bytes, format_eta, format_speed, get_log_file_path, sanitize_filename
+from ..utils import format_bytes, format_eta, format_speed, get_app_logger, get_log_file_path, sanitize_filename
 from .app_controller import AppController
 from .dialogs import (
     AboutDialog,
@@ -886,6 +886,7 @@ class MainWindow(QMainWindow):
         format_id: str = "",
         referer_page: str = "",
         show_dialog: bool | None = None,
+        original_url: str = "",
     ) -> None:
         if force_ytdlp:
             use_dialog = (
@@ -948,6 +949,7 @@ class MainWindow(QMainWindow):
             "file_size": file_size,
             "format_id": format_id,
             "referer_page": referer_page,
+            "original_url": original_url,
             "show_dialog": (
                 self.controller.settings.show_download_info_dialog
                 if show_dialog is None
@@ -962,6 +964,27 @@ class MainWindow(QMainWindow):
             return
 
         url = meta["url"]
+        orig_url = str(meta.get("original_url") or "").strip()
+        if orig_url and orig_url != url and (probe is None or probe.status_code in (401, 403, 410)):
+            get_app_logger().warning(
+                "probe fallback_to_original_url status=%s url=%s orig=%s",
+                probe.status_code if probe else "ERR",
+                url[:80],
+                orig_url[:80],
+            )
+            self._start_url_capture(
+                url=orig_url,
+                headers=meta["headers"],
+                suggested_name=meta["suggested_name"],
+                mime_type=meta["mime_type"],
+                media_type=meta["media_type"],
+                file_size=meta["file_size"],
+                format_id=meta["format_id"],
+                referer_page=meta["referer_page"],
+                show_dialog=meta["show_dialog"],
+                original_url="",
+            )
+            return
         headers = meta["headers"]
         suggested_name = meta["suggested_name"] or ""
         is_non_video_file = _has_explicit_non_video_ext(url, suggested_name)
@@ -1055,6 +1078,7 @@ class MainWindow(QMainWindow):
             format_id=str(payload.get("formatId") or ""),
             referer_page=str(payload.get("pageUrl") or payload.get("referer") or ""),
             show_dialog=payload.get("showDialog"),
+            original_url=str(payload.get("originalUrl") or ""),
         )
 
     def _on_ipc_incoming_batch(self, payload: dict[str, Any]) -> None:

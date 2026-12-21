@@ -456,3 +456,42 @@ def test_all_table_columns_interactive_and_persistent(qtbot, ui_env):
 
     win.reset_table_columns()
     assert win.table.columnWidth(win.COL_NAME) == win._default_col_widths[win.COL_NAME]
+
+
+def test_probe_403_falls_back_to_original_url(qtbot, ui_env, monkeypatch):
+    """When a redirected CDN URL fails probe with 403, MainWindow automatically re-probes originalUrl."""
+    from idm_clone.engine import ProbeResult
+
+    win, ctrl, _db = ui_env
+    reprobed: list[str] = []
+    monkeypatch.setattr(
+        ctrl,
+        "probe_url_async",
+        lambda req_id, url, **_kw: reprobed.append(url),
+    )
+
+    cdn_url = "https://uc123.dl.dropboxusercontent.com/cd/0/get/abc/file?dl=1"
+    orig_url = "https://www.dropbox.com/scl/fi/xyz/sketch.zip?dl=1"
+    win._pending_probes["req_403"] = {
+        "url": cdn_url,
+        "headers": {},
+        "suggested_name": "sketch.zip",
+        "mime_type": "application/zip",
+        "media_type": "",
+        "file_size": -1,
+        "format_id": "",
+        "referer_page": "https://sites.google.com/view/test",
+        "original_url": orig_url,
+        "show_dialog": True,
+    }
+    probe = ProbeResult(
+        url=cdn_url,
+        final_url=cdn_url,
+        filename="file",
+        total_size=-1,
+        resumable=False,
+        mime_type="text/html",
+        status_code=403,
+    )
+    win._on_probe_finished("req_403", probe, "")
+    assert reprobed == [orig_url]

@@ -178,3 +178,51 @@ async def test_binary_filename_rejects_html_guard_response(tmp_path: Path):
         assert not (Path(res.save_dir) / "game.part1.rar").exists()
     finally:
         await runner.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_final_url_403_falls_back_to_base_url_and_strips_hotlink_referer(tmp_path: Path):
+    """If a one-time redirected final_url returns 403, retry base url and drop cross-origin Referer."""
+    from aiohttp import web
+    from idm_clone.models import SegmentState
+
+    payload = b"PK\x03\x04ZIPPAYLOAD" * 100
+
+    async def handle_stale_cdn(_request):
+        return web.Response(status=403, text="Forbidden")
+
+    async def handle_base(request):
+        if request.headers.get("Referer"):
+            return web.Response(status=403, text="Hotlink Forbidden")
+        return web.Response(body=payload, content_type="application/zip")
+
+    app = web.Application()
+    app.router.add_get("/cd/0/get/stale/file", handle_stale_cdn)
+    app.router.add_get("/scl/fi/share/sketch.zip", handle_base)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+
+    try:
+        s = AppSettings(
+            default_download_dir=str(tmp_path / "dl"),
+            temp_dir=str(tmp_path / "tmp"),
+            max_retries=3,
+        )
+        it = DownloadItem(
+            url=f"http://127.0.0.1:{port}/scl/fi/share/sketch.zip",
+            final_url=f"http://127.0.0.1:{port}/cd/0/get/stale/file",
+            filename="sketch.zip",
+            save_dir=str(tmp_path / "dl"),
+            headers={"Referer": "https://sites.google.com/view/test"},
+            total_size=len(payload),
+            resumable=False,
+        )
+        it.segments = [SegmentState(index=0, start_byte=0, end_byte=len(payload) - 1)]
+        res = await DynamicDownloadTask(it, s, AsyncTokenBucket(0.0)).run()
+        assert res.status == DownloadStatus.COMPLETED.value
+        assert (Path(res.save_dir) / "sketch.zip").read_bytes() == payload
+    finally:
+        await runner.cleanup()
