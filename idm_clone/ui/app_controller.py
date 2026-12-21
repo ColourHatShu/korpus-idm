@@ -18,7 +18,7 @@ from ..media_engine import probe_ytdlp, store_session_cookies
 from ..models import AppSettings, DownloadItem, DownloadStatus, MediaType, QueueConfig
 from ..scheduler import DownloadCoordinator
 from ..storage import Database
-from ..utils import infer_filename, match_category
+from ..utils import get_app_logger, infer_filename, match_category
 
 
 class AppController(QObject):
@@ -111,8 +111,59 @@ class AppController(QObject):
         url = str(payload.get("url") or "").strip()
         if cookie_data and url:
             store_session_cookies(url, cookie_data)
+
+        if payload.get("checkReachable") and not payload.get("useYtdlp") and url:
+            req_headers: dict[str, str] = {}
+            if payload.get("referer"):
+                req_headers["Referer"] = str(payload["referer"])
+            if payload.get("userAgent"):
+                req_headers["User-Agent"] = str(payload["userAgent"])
+            if payload.get("cookies"):
+                req_headers["Cookie"] = str(payload["cookies"])
+
+            suggested_name = str(payload.get("filename") or "")
+            ext = Path(suggested_name or url.split("?", 1)[0].split("#", 1)[0]).suffix.lower()
+            is_binary_ext = bool(ext and ext not in (".html", ".htm", ".php", ".asp", ".aspx", ".jsp"))
+            candidates = [url]
+            orig = str(payload.get("originalUrl") or "").strip()
+            if orig and orig != url:
+                candidates.append(orig)
+
+            accepted_url = ""
+            last_status: int | str = 0
+            last_ct = ""
+            for cand in candidates:
+                try:
+                    probe = await asyncio.wait_for(
+                        probe_url(cand, self.settings, extra_headers=req_headers, suggested_name=suggested_name or None),
+                        timeout=5.0,
+                    )
+                    last_status = probe.status_code
+                    last_ct = (probe.mime_type or "").lower()
+                    if 200 <= probe.status_code < 400 and not (is_binary_ext and "text/html" in last_ct):
+                        accepted_url = cand
+                        break
+                except Exception as exc:
+                    last_status = str(exc)
+
+            if not accepted_url:
+                get_app_logger().info(
+                    "ipc check_reachable fallback_to_browser url=%s status=%s ct=%s",
+                    url[:120],
+                    last_status,
+                    last_ct,
+                )
+                return {
+                    "received": False,
+                    "accepted": False,
+                    "fallbackToBrowser": True,
+                    "reason": f"HTTP {last_status}",
+                }
+            if accepted_url != url:
+                payload = {**payload, "url": accepted_url}
+
         self.ipc_incoming_download.emit(payload)
-        return {"received": True}
+        return {"received": True, "accepted": True}
 
     async def _handle_ipc_batch(self, payload: dict[str, Any]) -> dict[str, Any]:
         self.ipc_incoming_batch.emit(payload)

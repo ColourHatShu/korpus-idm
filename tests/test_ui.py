@@ -495,3 +495,41 @@ def test_probe_403_falls_back_to_original_url(qtbot, ui_env, monkeypatch):
     )
     win._on_probe_finished("req_403", probe, "")
     assert reprobed == [orig_url]
+
+
+@pytest.mark.asyncio
+async def test_ipc_check_reachable_falls_back_to_browser_on_403(ui_env, test_server):
+    """When checkReachable is set and desktop probe gets 403/HTML guard, hand download back to Chrome."""
+    from aiohttp import web
+
+    _win, ctrl, _db = ui_env
+    emitted: list[dict] = []
+    ctrl.ipc_incoming_download.connect(lambda p: emitted.append(p))
+
+    async def handle_cf_403(_req):
+        return web.Response(status=403, text="Cloudflare challenge")
+
+    app = web.Application()
+    app.router.add_get("/dl.php", handle_cf_403)
+    app.router.add_get("/ok.zip", lambda _req: web.Response(body=b"PK\x03\x04ok", content_type="application/zip"))
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+
+    try:
+        res_403 = await ctrl._handle_ipc_add(
+            {"url": f"http://127.0.0.1:{port}/dl.php", "filename": "test.torrent", "checkReachable": True}
+        )
+        assert res_403["accepted"] is False
+        assert res_403["fallbackToBrowser"] is True
+        assert emitted == []
+
+        res_ok = await ctrl._handle_ipc_add(
+            {"url": f"http://127.0.0.1:{port}/ok.zip", "filename": "ok.zip", "checkReachable": True}
+        )
+        assert res_ok["accepted"] is True
+        assert len(emitted) == 1
+    finally:
+        await runner.cleanup()

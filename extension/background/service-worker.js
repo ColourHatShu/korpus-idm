@@ -385,6 +385,25 @@ async function probeTabVideoFormats(tabId, pageUrl) {
   if (!pageUrl || !pageUrl.startsWith('http')) {
     return { ok: false, error: 'Unsupported URL' };
   }
+  try {
+    const parsed = new URL(pageUrl);
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname.toLowerCase();
+    // Skip search/listing/forum pages so yt-dlp never rate-limits YouTube search results or spams logs
+    if (
+      (host.endsWith('youtube.com') && (path === '/results' || path === '/' || path.startsWith('/feed/'))) ||
+      path.includes('/search') ||
+      path.includes('/tracker.php') ||
+      path.includes('/viewtopic.php') ||
+      path.includes('/dl.php') ||
+      path.startsWith('/user/') ||
+      (host === 'github.com' && path.includes('/issues'))
+    ) {
+      return { ok: false, formats: [], error: 'Not a video watch page.' };
+    }
+  } catch {
+    return { ok: false, error: 'Invalid URL' };
+  }
   const existing = await getTabProbedFormats(tabId, pageUrl);
   if (existing && Array.isArray(existing.formats) && existing.formats.length > 0) {
     return { ok: true, ...existing };
@@ -454,6 +473,7 @@ async function sendDownloadToDesktop(details) {
     useYtdlp: Boolean(details.useYtdlp),
     cookieData,
     cookies,
+    checkReachable: Boolean(details.checkReachable),
     showDialog: details.showDialog !== undefined ? Boolean(details.showDialog) : undefined
   };
   const res = await sendToNativeHost(payload);
@@ -594,6 +614,11 @@ chrome.downloads.onDeterminingFilename.addListener((downloadItem, suggest) => {
       }
 
       const ext = getFileExtension(url, downloadItem.filename);
+      // Tiny metadata files like .torrent are often behind Cloudflare/tracker auth; let Chrome save them cleanly.
+      if (ext === 'torrent') {
+        suggest();
+        return;
+      }
       const captureSet = new Set((settings.captureExtensions || []).map((e) => e.toLowerCase()));
       const minBytes = Math.max(0, Number(settings.minAutoCaptureKb || 0)) * 1024;
       const matchesSize = downloadItem.totalBytes > 0 && minBytes > 0 && downloadItem.totalBytes >= minBytes;
@@ -629,9 +654,10 @@ chrome.downloads.onDeterminingFilename.addListener((downloadItem, suggest) => {
         referer: downloadItem.referrer || fallbackPageUrl || '',
         pageUrl: fallbackPageUrl || '',
         mimeType: downloadItem.mime || '',
-        fileSize: downloadItem.totalBytes || -1
+        fileSize: downloadItem.totalBytes || -1,
+        checkReachable: true
       });
-      if (sent.ok) {
+      if (sent.ok && sent.accepted !== false && !sent.fallbackToBrowser) {
         try {
           await chrome.downloads.cancel(downloadItem.id);
           await chrome.downloads.erase({ id: downloadItem.id });
